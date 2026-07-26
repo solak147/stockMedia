@@ -1,0 +1,280 @@
+// ─────────────────────────────────────────────────────────────
+// Design tokens — 明暗兩套，元件只讀 var()，不要硬寫顏色
+// ─────────────────────────────────────────────────────────────
+html
+  --brand-1: #2f6df6
+  --brand-2: #6d5ce7
+  --brand-soft: rgba(47, 109, 246, .10)
+  --brand-ring: rgba(47, 109, 246, .28)
+
+  --bg-body: #f5f6fa
+  --bg-surface: #ffffff
+  --bg-subtle: #f2f4f9
+  --bg-inset: #eaedf5
+  --bg-header: rgba(255, 255, 255, .78)
+
+  --border: rgba(15, 23, 42, .09)
+  --border-strong: rgba(15, 23, 42, .18)
+
+  --text-1: #0f172a
+  --text-2: #56617a
+  --text-3: #98a2b8
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .05), 0 1px 3px rgba(15, 23, 42, .04)
+  --shadow-md: 0 6px 16px -6px rgba(15, 23, 42, .12), 0 2px 4px rgba(15, 23, 42, .04)
+  --shadow-lg: 0 24px 48px -24px rgba(15, 23, 42, .30)
+
+  --radius-sm: 8px
+  --radius-md: 12px
+  --radius-lg: 18px
+
+body.body--dark
+  // 深色底下把品牌色提亮，維持文字對比
+  --brand-1: #6d94ff
+  --brand-2: #9b8cff
+  --brand-soft: rgba(97, 149, 255, .14)
+  --brand-ring: rgba(97, 149, 255, .34)
+
+  --bg-body: #0b0e14
+  --bg-surface: #141821
+  --bg-subtle: #161b26
+  --bg-inset: #1d2331
+  --bg-header: rgba(15, 19, 27, .74)
+
+  --border: rgba(255, 255, 255, .09)
+  --border-strong: rgba(255, 255, 255, .18)
+
+  --text-1: #e8ecf5
+  --text-2: #98a3ba
+  --text-3: #6b7691
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .34)
+  --shadow-md: 0 8px 20px -8px rgba(0, 0, 0, .55)
+  --shadow-lg: 0 28px 56px -28px rgba(0, 0, 0, .70)
+
+// ─────────────────────────────────────────────────────────────
+// Base
+// ─────────────────────────────────────────────────────────────
+body
+  background: var(--bg-body)
+  color: var(--text-1)
+  -webkit-font-smoothing: antialiased
+  letter-spacing: -.005em
+
+.q-page-container
+  background: var(--bg-body)
+
+// 數字對齊（時間、代號、統計）
+.tnum
+  font-variant-numeric: tabular-nums
+  font-feature-settings: 'tnum' 1
+
+// ─────────────────────────────────────────────────────────────
+// Layout primitives
+// ─────────────────────────────────────────────────────────────
+.page-container
+  max-width: 1080px
+  margin: 0 auto
+  width: 100%
+
+.page-head
+  margin-bottom: 24px
+
+  .eyebrow
+    display: inline-flex
+    align-items: center
+    gap: 6px
+    font-size: 11px
+    font-weight: 700
+    letter-spacing: .10em
+    text-transform: uppercase
+    color: var(--brand-1)
+
+  .page-title
+    font-size: 26px
+    line-height: 1.25
+    font-weight: 700
+    margin: 8px 0 6px
+    letter-spacing: -.02em
+
+  .page-sub
+    color: var(--text-2)
+    font-size: 14px
+    max-width: 62ch
+
+.section-label
+  font-size: 11px
+  font-weight: 700
+  letter-spacing: .10em
+  text-transform: uppercase
+  color: var(--text-3)
+
+// ─────────────────────────────────────────────────────────────
+// Surfaces
+// ─────────────────────────────────────────────────────────────
+.surface
+  background: var(--bg-surface)
+  border: 1px solid var(--border)
+  border-radius: var(--radius-lg)
+  box-shadow: var(--shadow-sm)
+
+.surface--flush
+  border-radius: var(--radius-md)
+  box-shadow: none
+
+.surface-head
+  display: flex
+  align-items: center
+  gap: 12px
+  padding: 16px 20px
+  border-bottom: 1px solid var(--border)
+
+  .title
+    font-size: 14px
+    font-weight: 650
+    letter-spacing: -.01em
+
+  .desc
+    font-size: 12.5px
+    color: var(--text-2)
+    margin-top: 2px
+
+.surface-body
+  padding: 20px
+
+// 全站卡片一律走 token，不用 Quasar 預設灰框
+.q-card
+  background: var(--bg-surface)
+  border-radius: var(--radius-lg)
+
+  &.q-card--bordered
+    border-color: var(--border)
+
+// ─────────────────────────────────────────────────────────────
+// Controls
+// ─────────────────────────────────────────────────────────────
+.q-btn
+  font-weight: 600
+  letter-spacing: -.01em
+  text-transform: none
+
+.q-btn--standard,
+.q-btn--unelevated
+  box-shadow: none
+
+.btn-brand
+  background: linear-gradient(135deg, var(--brand-1), var(--brand-2))
+  color: #fff
+  box-shadow: 0 6px 16px -8px var(--brand-ring)
+
+  &.disabled
+    box-shadow: none
+
+.q-field--outlined .q-field__control
+  border-radius: var(--radius-md)
+  background: var(--bg-surface)
+
+  &:before
+    border-color: var(--border-strong)
+
+.q-menu,
+.q-dialog__inner > .q-card
+  border-radius: var(--radius-lg)
+
+// ─────────────────────────────────────────────────────────────
+// Chips / badges
+// ─────────────────────────────────────────────────────────────
+.pill
+  display: inline-flex
+  align-items: center
+  gap: 6px
+  height: 24px
+  padding: 0 10px
+  border-radius: 999px
+  border: 1px solid var(--border)
+  background: var(--bg-subtle)
+  color: var(--text-2)
+  font-size: 12px
+  font-weight: 600
+  line-height: 1
+  white-space: nowrap
+
+.pill--brand
+  border-color: transparent
+  background: var(--brand-soft)
+  color: var(--brand-1)
+
+.pill--live
+  border-color: transparent
+  background: rgba(21, 163, 73, .12)
+  color: #15a349
+
+.pill--mock
+  border-color: transparent
+  background: rgba(224, 140, 5, .14)
+  color: #b97605
+
+body.body--dark
+  .pill--brand
+    color: #8fb0ff
+  .pill--mock
+    color: #e8a93a
+
+.ticker
+  display: inline-flex
+  align-items: center
+  height: 26px
+  padding: 0 10px
+  border-radius: var(--radius-sm)
+  background: var(--bg-inset)
+  border: 1px solid var(--border)
+  color: var(--text-1)
+  font-size: 12.5px
+  font-weight: 700
+  font-variant-numeric: tabular-nums
+  letter-spacing: .02em
+
+.dot
+  width: 7px
+  height: 7px
+  border-radius: 50%
+  background: currentColor
+  box-shadow: 0 0 0 3px rgba(21, 163, 73, .16)
+
+// ─────────────────────────────────────────────────────────────
+// Empty state
+// ─────────────────────────────────────────────────────────────
+.empty-state
+  text-align: center
+  padding: 56px 24px
+  border: 1px dashed var(--border-strong)
+  border-radius: var(--radius-lg)
+  background: var(--bg-surface)
+
+  .icon-wrap
+    width: 52px
+    height: 52px
+    margin: 0 auto 16px
+    display: grid
+    place-items: center
+    border-radius: 14px
+    background: var(--brand-soft)
+    color: var(--brand-1)
+
+  .title
+    font-size: 15px
+    font-weight: 650
+
+  .desc
+    margin-top: 6px
+    font-size: 13px
+    color: var(--text-2)
+
+// ─────────────────────────────────────────────────────────────
+// 內容排版
+// ─────────────────────────────────────────────────────────────
+.summary-text
+  white-space: pre-wrap
+  line-height: 1.85
+  font-size: 14.5px
+  color: var(--text-1)

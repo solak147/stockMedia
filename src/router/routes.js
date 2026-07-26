@@ -1,0 +1,32 @@
+const routes = [
+  {
+    path: '/',
+    component: () => import('@/layouts/MainLayout.vue'),
+    children: [
+      {
+        path: '',
+        name: 'home',
+        component: () => import('@/pages/SummaryPage.vue'),
+        meta: { title: '影片摘要' }
+      },
+      {
+        path: 'history',
+        name: 'history',
+        component: () => import('@/pages/HistoryPage.vue'),
+        meta: { title: '摘要紀錄' }
+      },
+      {
+        path: 'settings',
+        name: 'settings',
+        component: () => import('@/pages/SettingsPage.vue'),
+        meta: { title: '設定' }
+      }
+    ]
+  },
+  {
+    path: '/:catchAll(.*)*',
+    component: () => import('@/pages/NotFoundPage.vue')
+  }
+]
+
+export default routes
