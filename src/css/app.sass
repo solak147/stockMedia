@@ -24,6 +24,17 @@ html
   --shadow-md: 0 6px 16px -6px rgba(15, 23, 42, .12), 0 2px 4px rgba(15, 23, 42, .04)
   --shadow-lg: 0 24px 48px -24px rgba(15, 23, 42, .30)
 
+  // 圖表：單一序列用一個藍色，格線/座標軸壓在底層當背景
+  // 明暗兩套各自挑步階（不是自動反轉），對比都過 3:1（標記）／4.5:1（文字）
+  --chart-series: #2a78d6
+  --chart-series-wash: rgba(42, 120, 214, .12)
+  --chart-spark: #7b8da8
+  --chart-grid: rgba(15, 23, 42, .07)
+  --chart-axis: rgba(15, 23, 42, .16)
+  // 漲跌只用在數字上，且一定同時有箭頭圖示 + 正負號，顏色不是唯一線索
+  --chart-up: #006300
+  --chart-down: #c92a2a
+
   --radius-sm: 8px
   --radius-md: 12px
   --radius-lg: 18px
@@ -51,6 +62,14 @@ body.body--dark
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .34)
   --shadow-md: 0 8px 20px -8px rgba(0, 0, 0, .55)
   --shadow-lg: 0 28px 56px -28px rgba(0, 0, 0, .70)
+
+  --chart-series: #3987e5
+  --chart-series-wash: rgba(57, 135, 229, .16)
+  --chart-spark: #5c718f
+  --chart-grid: rgba(255, 255, 255, .07)
+  --chart-axis: rgba(255, 255, 255, .16)
+  --chart-up: #0ca30c
+  --chart-down: #e66767
 
 // ─────────────────────────────────────────────────────────────
 // Base

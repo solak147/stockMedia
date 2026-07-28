@@ -10,6 +10,12 @@ const routes = [
         meta: { title: '影片摘要' }
       },
       {
+        path: 'market',
+        name: 'market',
+        component: () => import('@/pages/MarketPage.vue'),
+        meta: { title: '總體概況' }
+      },
+      {
         path: 'history',
         name: 'history',
         component: () => import('@/pages/HistoryPage.vue'),
