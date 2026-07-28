@@ -20,6 +20,9 @@ npm run preview
 「總體概況」頁顯示四大美股指數的即時報價與走勢圖。到「設定」頁貼上
 [finnhub.io](https://finnhub.io) 的 API Key（免費方案就夠）即可，沒填的話顯示示範資料。
 
+> **授權**：Finnhub 免費方案限個人／非商業用途，商業使用要另外向 Finnhub 取得授權
+> （sales@finnhub.io）。這是授權限制，不是額度限制 —— 要對外上線前先確認這條。
+
 ### 免費方案的兩個限制
 
 1. **指數本身是付費資料**（`^GSPC`、`^IXIC`…），所以用追蹤同一指數的 ETF 當代理：
@@ -38,7 +41,8 @@ npm run preview
 ### 即時累積走勢
 
 拿不到歷史 K 線時，走勢改由**免費方案就有的 WebSocket 成交串流**餵
-（`wss://ws.finnhub.io`，上限 50 檔，**不吃 REST 那 60 次／分的額度**）：
+（`wss://ws.finnhub.io`，免費上限 50 檔，這裡只用 4 檔；
+限的是訂閱檔數，**不吃 REST 那 60 次／分的額度**）：
 
 - 進入頁面就訂閱四個代號的成交，斷線自動重連（指數退避，上限 30 秒）。
 - 成交很密，先進暫存每秒才寫進 store，走勢每 10 秒收斂成一點，
@@ -61,13 +65,31 @@ npm run preview
 ```
 GET  /api/finnhub/quote?symbol=SPY
   -> https://finnhub.io/api/v1/quote?symbol=SPY&token=$FINNHUB_TOKEN
-
-WS   /api/finnhub/ws
-  -> wss://ws.finnhub.io?token=$FINNHUB_TOKEN     # 雙向原樣轉發即可
 ```
 
-需要轉發的端點：`/quote`、`/stock/candle`、`/stock/market-status`，以及 WebSocket `/ws`。
-`vite.config.js` 的 proxy 已經開了 `ws: true`，所以開發時 WebSocket 也會一起轉。
+REST 需要轉發的端點：`/quote`、`/stock/candle`、`/stock/market-status`。
+
+### WebSocket 代理要做扇出，不要 1:1 轉發
+
+`WS /api/finnhub/ws` **不要**每個瀏覽器都開一條 upstream。後端應該對 Finnhub
+只維持**一條**連線、訂閱所有使用者需要的代號聯集，再把成交廣播給連進來的瀏覽器：
+
+```
+瀏覽器 A ─┐
+瀏覽器 B ─┼─→ 後端（1 條連線，訂閱代號聯集）─→ wss://ws.finnhub.io?token=…
+瀏覽器 C ─┘
+```
+
+理由：免費方案的 50 檔上限與併發連線數，官方文件沒寫清楚是「每條連線」還是
+「每組 key」算（token 掛在連線上，合理推測跟 key 綁）。1:1 轉發的話 N 個使用者
+就是 N 條連線 × 4 檔，會不會爆掉取決於一個沒有文件保證的細節；扇出之後永遠是
+1 條連線 / 4 檔，跟上限脫鉤，也省頻寬。
+
+各使用者自己填 key 的直連模式沒有這個問題（各自算各自的 50 檔），
+但如果一組 key 給多人共用，等於回到同一個狀況。
+
+`vite.config.js` 的 proxy 已經開了 `ws: true`，所以開發時 WebSocket 會一起轉；
+前端不論哪種模式都只在頁面開著時維持一條連線，離開頁面就關掉。
 
 ## 目錄結構
 
@@ -143,7 +165,9 @@ POST /api/summarize
 - [ ] 影片沒有字幕時的處理（ASR fallback 或明確錯誤訊息）
 - [ ] 長影片分段摘要 + 時間戳連結
 - [ ] 摘要紀錄改存後端（目前只在瀏覽器 localStorage）
-- [ ] 後端 `/api/finnhub/*` 代理（把 Finnhub key 從前端移走，含 WebSocket 轉發）
+- [ ] 後端 `/api/finnhub/*` 代理（把 Finnhub key 從前端移走）
+- [ ] WebSocket 代理做成扇出（一條 upstream 廣播給所有使用者），別 1:1 轉發
+- [ ] 跟 Finnhub 確認 50 檔上限與併發連線數是按連線還是按 key 計算
 - [ ] 歷史 K 線：升級 Finnhub 付費方案，或改接其他免費的歷史資料來源
 - [ ] 即時累積的走勢改存後端，換裝置就不會從零開始
 - [ ] 把摘要提到的個股跟大盤走勢放在一起看
