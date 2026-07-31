@@ -23,9 +23,7 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:3000',
-        changeOrigin: true,
-        // Finnhub 的即時成交串流走後端代理時會用到 /api/finnhub/ws
-        ws: true
+        changeOrigin: true
       }
     }
   }

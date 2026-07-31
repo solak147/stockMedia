@@ -8,17 +8,18 @@
         </span>
         <h1 class="page-title">總體概況</h1>
         <p class="page-sub">
-          四大美股指數的即時報價與走勢，資料來自 Finnhub。
-          指數本身屬付費資料，這裡用追蹤同一指數的 ETF 當代理。
+          四大美股指數的報價與<strong>歷史 K 線</strong>（日K／週K／月K），資料來自 Alpaca。
+          點卡片換代號，K 線可以拖曳與縮放。
+          指數本身 Alpaca 沒有，這裡用追蹤同一指數的 ETF 當代理。
         </p>
       </header>
 
-      <!-- 資料來源提示：沒 key、降級、錯誤 -->
+      <!-- 資料來源提示：沒金鑰、feed 沒資料、錯誤 -->
       <div v-if="store.isMock" class="banner">
         <q-icon name="science" size="18px" />
         <div class="banner__text">
           <strong>目前是示範資料。</strong>
-          到設定頁填入 Finnhub API Key（免費方案即可）就會改抓真實報價。
+          到設定頁填入 Alpaca 的 API Key ID 與 Secret（免費方案即可）就會改抓真實資料。
         </div>
         <q-btn flat dense no-caps size="12px" color="primary" label="前往設定" to="/settings" />
       </div>
@@ -34,32 +35,17 @@
         <q-btn flat dense no-caps size="12px" color="negative" label="重試" @click="store.refresh()" />
       </div>
 
-      <!-- 篩選列：一排放在所有內容上面，範圍會同時套用到圖表、卡片走勢與表格 -->
+      <!-- 狀態列：盤中狀態與輪詢。時間範圍只影響 K 線圖，所以放在圖自己的標題列 -->
       <div class="filters">
-        <div class="range" role="group" aria-label="時間範圍">
-          <button
-            v-for="r in RANGES"
-            :key="r.value"
-            type="button"
-            class="range__btn"
-            :class="{ 'range__btn--active': store.range === r.value }"
-            :aria-pressed="store.range === r.value"
-            @click="store.setRange(r.value)"
-          >{{ r.label }}</button>
-        </div>
-
-        <q-space />
-
         <span v-if="marketStatusLabel" class="pill" :class="marketStatusClass">
           <span v-if="store.marketStatus?.isOpen" class="dot" />
           {{ marketStatusLabel }}
+          <q-tooltip v-if="store.marketStatus?.estimated">
+            拿不到 Alpaca /v2/clock，這是用美東交易時段推算的（不認假日）。
+          </q-tooltip>
         </span>
 
-        <span v-if="streamLabel" class="pill" :class="streamClass">
-          <span v-if="store.streamState === 'open'" class="dot" />
-          {{ streamLabel }}
-          <q-tooltip>{{ streamHint }}</q-tooltip>
-        </span>
+        <q-space />
 
         <q-toggle
           v-model="settings.marketAutoRefresh"
@@ -69,7 +55,7 @@
           label="自動更新"
           class="filters__toggle"
         >
-          <q-tooltip>每 {{ settings.marketRefreshSec }} 秒重新抓一次報價</q-tooltip>
+          <q-tooltip>每 {{ settings.marketRefreshSec }} 秒重抓報價與 K 線</q-tooltip>
         </q-toggle>
 
         <span v-if="store.lastUpdated" class="filters__stamp tnum">
@@ -113,11 +99,11 @@
           </div>
 
           <div class="hero__side">
-            <div v-if="store.rangeChange" class="hero__stat">
-              <div class="hero__stat-label">{{ store.currentRange.label }}區間變化</div>
-              <div class="hero__stat-value" :class="deltaClass(store.rangeChange.change)">
-                <q-icon :name="deltaIcon(store.rangeChange.change)" size="15px" />
-                <span class="tnum">{{ formatPercent(store.rangeChange.percent) }}</span>
+            <div v-if="store.windowChange" class="hero__stat">
+              <div class="hero__stat-label">近{{ store.currentPeriod.windowLabel }}變化</div>
+              <div class="hero__stat-value" :class="deltaClass(store.windowChange.change)">
+                <q-icon :name="deltaIcon(store.windowChange.change)" size="15px" />
+                <span class="tnum">{{ formatPercent(store.windowChange.percent) }}</span>
               </div>
             </div>
             <div v-if="store.currentQuote" class="hero__stat">
@@ -129,46 +115,71 @@
           </div>
         </section>
 
-        <!-- 四大指數：點卡片換下面的圖 -->
-        <div class="cards">
-          <button
-            v-for="meta in store.symbols"
-            :key="meta.symbol"
-            type="button"
-            class="card"
-            :class="{ 'card--active': meta.symbol === store.selected }"
-            :aria-pressed="meta.symbol === store.selected"
-            @click="store.select(meta.symbol)"
-          >
-            <div class="card__head">
-              <span class="card__name">{{ meta.index }}</span>
-              <span class="card__symbol">{{ meta.symbol }}</span>
+        <!-- 四大指數：報價快照；點卡片換下面的 K 線圖 -->
+        <section class="group">
+          <div class="group__head">
+            <div class="group__title">四大指數 · 最新報價</div>
+            <div class="group__desc">
+              報價來自 /v2/stocks/snapshots（最新成交與前一日收盤），
+              重新整理或自動更新時才會變動。點卡片可切換下面的 K 線圖。
             </div>
-            <div class="card__row">
-              <div class="card__price tnum">{{ formatPrice(store.quotes[meta.symbol]?.price) }}</div>
-              <MarketSpark :points="store.sparkFor(meta.symbol)" />
-            </div>
-            <div
-              v-if="store.quotes[meta.symbol]"
-              class="card__delta"
-              :class="deltaClass(store.quotes[meta.symbol].changePercent)"
-            >
-              <q-icon :name="deltaIcon(store.quotes[meta.symbol].changePercent)" size="14px" />
-              <span class="tnum">{{ formatPercent(store.quotes[meta.symbol].changePercent) }}</span>
-            </div>
-            <div v-else class="card__delta card__delta--empty">無報價</div>
-          </button>
-        </div>
+          </div>
 
-        <!-- 圖表：單一序列，所以不放圖例，標題直接說明畫的是什麼 -->
+          <div class="cards">
+            <button
+              v-for="meta in store.symbols"
+              :key="meta.symbol"
+              type="button"
+              class="card"
+              :class="{ 'card--active': meta.symbol === store.selected }"
+              :aria-pressed="meta.symbol === store.selected"
+              @click="store.select(meta.symbol)"
+            >
+              <div class="card__head">
+                <span class="card__name">{{ meta.index }}</span>
+                <span class="card__symbol">{{ meta.symbol }}</span>
+              </div>
+              <div class="card__row">
+                <div class="card__price tnum">{{ formatPrice(store.quotes[meta.symbol]?.price) }}</div>
+              </div>
+              <div
+                v-if="store.quotes[meta.symbol]"
+                class="card__delta"
+                :class="deltaClass(store.quotes[meta.symbol].changePercent)"
+              >
+                <q-icon :name="deltaIcon(store.quotes[meta.symbol].changePercent)" size="14px" />
+                <span class="tnum">{{ formatPercent(store.quotes[meta.symbol].changePercent) }}</span>
+              </div>
+              <div v-else class="card__delta card__delta--empty">無報價</div>
+            </button>
+          </div>
+        </section>
+
+        <!-- 歷史 K 線。單一序列，所以不放圖例，標題直接說明畫的是什麼 -->
         <section class="surface">
-          <div class="surface-head">
-            <q-icon name="show_chart" size="18px" class="text-primary" />
-            <div>
-              <div class="title">{{ selectedMeta.index }}收盤價 · 近{{ store.currentRange.label }}</div>
+          <div class="surface-head surface-head--wrap">
+            <q-icon name="candlestick_chart" size="18px" class="text-primary" />
+            <div class="surface-head__text">
+              <div class="title">
+                {{ selectedMeta.index }} {{ store.currentPeriod.label }} ·
+                近{{ store.currentPeriod.windowLabel }}
+              </div>
               <div class="desc">{{ sourceDesc }}</div>
             </div>
             <q-space />
+
+            <div class="range" role="group" aria-label="K 線週期">
+              <button
+                v-for="p in PERIODS"
+                :key="p.value"
+                type="button"
+                class="range__btn"
+                :class="{ 'range__btn--active': store.period === p.value }"
+                :aria-pressed="store.period === p.value"
+                @click="store.setPeriod(p.value)"
+              >{{ p.label }}</button>
+            </div>
+
             <span class="pill">{{ sourceLabel }}</span>
             <q-btn
               flat
@@ -182,21 +193,17 @@
           </div>
 
           <div class="surface-body">
-            <MarketChart
-              :points="store.currentSeries.points"
-              :label="`${selectedMeta.index}收盤價`"
+            <MarketCandles
+              :points="store.currentHistory.points"
+              :label="`${selectedMeta.index} ${store.currentPeriod.label}`"
               :dimmed="store.refreshing"
-              :height="320"
+              :height="360"
             >
               <template #empty>
-                <span v-if="store.currentSeries.source === 'live'">
-                  免費方案沒有歷史 K 線權限，走勢要從連上串流後開始累積。<br >
-                  盤中會隨成交自己長（約 10 秒一點）；休市時沒有成交，
-                  可按上方「重新整理」手動記點。
-                </span>
-                <span v-else>這個區間還沒有資料。</span>
+                還沒有這個週期的 K 線。<br >
+                免費方案的歷史資料從 2016 年起，再往前就沒有了。
               </template>
-            </MarketChart>
+            </MarketCandles>
           </div>
 
           <!-- 表格版：tooltip 只是輔助，每個數值都要有不靠 hover 的讀法 -->
@@ -205,14 +212,20 @@
               <thead>
                 <tr>
                   <th class="text-left">時間</th>
-                  <th class="text-right">收盤</th>
-                  <th class="text-right">與前一點</th>
+                  <th class="text-right">開</th>
+                  <th class="text-right">高</th>
+                  <th class="text-right">低</th>
+                  <th class="text-right">收</th>
+                  <th class="text-right">漲跌</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="row in tableRows" :key="row.t">
                   <td class="text-left tnum">{{ row.time }}</td>
-                  <td class="text-right tnum">{{ formatPrice(row.value) }}</td>
+                  <td class="text-right tnum">{{ formatPrice(row.o) }}</td>
+                  <td class="text-right tnum">{{ formatPrice(row.h) }}</td>
+                  <td class="text-right tnum">{{ formatPrice(row.l) }}</td>
+                  <td class="text-right tnum">{{ formatPrice(row.c) }}</td>
                   <td class="text-right tnum" :class="deltaClass(row.change)">
                     {{ row.change === null ? '—' : formatSigned(row.change) }}
                   </td>
@@ -228,11 +241,10 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import MarketChart from '@/components/MarketChart.vue'
-import MarketSpark from '@/components/MarketSpark.vue'
+import MarketCandles from '@/components/MarketCandles.vue'
 import { useMarketStore } from '@/stores/market'
 import { useSettingsStore } from '@/stores/settings'
-import { RANGES, findSymbol } from '@/services/finnhub'
+import { PERIODS, findSymbol } from '@/services/alpaca'
 import { formatFullTime, formatPercent, formatPrice, formatSigned } from '@/utils/format'
 
 const store = useMarketStore()
@@ -242,20 +254,26 @@ const showTable = ref(false)
 
 const selectedMeta = computed(() => findSymbol(store.selected))
 
-const SOURCE_LABELS = {
-  candle: 'Finnhub K 線',
-  live: '即時累積',
-  mock: '示範資料'
-}
+const sourceLabel = computed(() => {
+  const n = store.currentHistory.points.length
+  if (store.currentHistory.source === 'bars') return `${store.barFeedLabel} · ${n} 根`
+  if (store.currentHistory.source === 'mock') return `示範資料 · ${n} 根`
+  return '無資料'
+})
 
-const SOURCE_DESCS = {
-  candle: 'Finnhub /stock/candle 的收盤價序列。',
-  live: '由 WebSocket 成交（搭配 REST 輪詢）累積的即時走勢，資料保存在這台瀏覽器。',
-  mock: '本機產生的示範資料，僅供介面預覽。'
-}
-
-const sourceLabel = computed(() => SOURCE_LABELS[store.currentSeries.source] || '無資料')
-const sourceDesc = computed(() => SOURCE_DESCS[store.currentSeries.source] || '尚未取得資料。')
+const sourceDesc = computed(() => {
+  if (store.currentHistory.source !== 'bars') {
+    return store.currentHistory.source === 'mock'
+      ? '本機產生的示範 K 線，僅供介面預覽。'
+      : '尚未取得資料。'
+  }
+  const head = `Alpaca /v2/stocks/bars 的開高低收（${store.currentPeriod.timeframe} 一根）。漲＝空心、跌＝實心。`
+  if (store.barMode === 'sip-delayed') {
+    return `${head}走 SIP 全市場行情，免費方案不能查最近 15 分鐘，所以最後一根慢 15 分鐘。`
+  }
+  if (store.barMode === 'iex') return `${head}退回 IEX，開高低只涵蓋 IEX 的成交。`
+  return `${head}走 SIP 全市場行情；最後一根是還在跑的，會隨盤變動。`
+})
 
 const marketStatusLabel = computed(() => {
   const s = store.marketStatus
@@ -265,45 +283,20 @@ const marketStatusLabel = computed(() => {
 
 const marketStatusClass = computed(() => (store.marketStatus?.isOpen ? 'pill--live' : ''))
 
-const STREAM_LABELS = {
-  connecting: '串流連線中',
-  open: '即時串流',
-  reconnecting: '串流重連中',
-  unsupported: '串流不可用'
-}
-
-const streamLabel = computed(() => (store.isMock ? '' : STREAM_LABELS[store.streamState] || ''))
-
-const streamClass = computed(() => {
-  if (store.streamState === 'open') return 'pill--live'
-  if (store.streamState === 'reconnecting' || store.streamState === 'unsupported') return 'pill--mock'
-  return ''
-})
-
-const streamHint = computed(() => {
-  if (store.streamState !== 'open') {
-    return '連不上 WebSocket 時，報價改由 REST 輪詢負責（設定頁可調間隔）。'
-  }
-  if (!store.lastTickAt) return '已訂閱四個代號，等待成交（休市時不會有）。'
-  const d = new Date(store.lastTickAt)
-  return `最後一筆成交 ${d.toLocaleTimeString('zh-TW', { hour12: false })}`
-})
-
 const updatedLabel = computed(() => {
   const d = new Date(store.lastUpdated)
   return `更新於 ${d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}`
 })
 
 const tableRows = computed(() => {
-  const pts = store.currentSeries.points
+  const pts = store.currentHistory.points
   const span = pts.length > 1 ? pts[pts.length - 1].t - pts[0].t : 0
-  // 新的放上面，讀者最想看的是最近的幾點
+  // 新的放上面，讀者最想看的是最近的幾根
   return pts
     .map((p, i) => ({
-      t: p.t,
+      ...p,
       time: formatFullTime(p.t, span),
-      value: p.value,
-      change: i === 0 ? null : p.value - pts[i - 1].value
+      change: i === 0 ? null : p.c - pts[i - 1].c
     }))
     .reverse()
 })
@@ -322,12 +315,12 @@ function deltaIcon (v) {
 onMounted(() => {
   store.init()
   store.startAuto()
-  store.startStream()
+  store.startClock()
 })
 
 onBeforeUnmount(() => {
   store.stopAuto()
-  store.stopStream()
+  store.stopClock()
 })
 
 watch(
@@ -335,10 +328,10 @@ watch(
   () => store.startAuto()
 )
 
-// 換 key、切換代理或關掉串流都要重接
+// 換金鑰、換 feed 或切換代理後要重抓一次，不然畫面還是舊來源的資料
 watch(
-  () => [settings.marketStream, settings.finnhubToken, settings.finnhubViaBackend],
-  () => store.startStream()
+  () => [settings.alpacaKey, settings.alpacaSecret, settings.alpacaFeed, settings.alpacaViaBackend],
+  () => store.reloadForAuthChange()
 )
 </script>
 
@@ -373,7 +366,7 @@ watch(
   .q-icon
     color: var(--chart-down)
 
-// ── 篩選列 ──────────────────────────────────────────────────
+// ── 狀態列 ──────────────────────────────────────────────────
 .filters
   display: flex
   align-items: center
@@ -381,6 +374,16 @@ watch(
   flex-wrap: wrap
   margin-bottom: 16px
 
+.filters__toggle
+  :deep(.q-toggle__label)
+    font-size: 12.5px
+    color: var(--text-2)
+
+.filters__stamp
+  font-size: 12px
+  color: var(--text-3)
+
+// ── 時間範圍（只影響大圖）────────────────────────────────────
 .range
   display: flex
   gap: 2px
@@ -396,8 +399,8 @@ watch(
   font: inherit
   font-size: 12.5px
   font-weight: 600
-  height: 28px
-  padding: 0 12px
+  height: 26px
+  padding: 0 11px
   border-radius: 8px
   background: transparent
   color: var(--text-2)
@@ -419,14 +422,12 @@ watch(
     background: var(--brand-soft)
     color: var(--brand-1)
 
-.filters__toggle
-  :deep(.q-toggle__label)
-    font-size: 12.5px
-    color: var(--text-2)
+// 標題列塞了範圍鈕，窄畫面要能換行
+.surface-head--wrap
+  flex-wrap: wrap
 
-.filters__stamp
-  font-size: 12px
-  color: var(--text-3)
+.surface-head__text
+  min-width: 0
 
 // ── Hero ────────────────────────────────────────────────────
 .hero
@@ -492,11 +493,29 @@ watch(
   margin-top: 3px
 
 // ── 指數卡片 ────────────────────────────────────────────────
+.group
+  margin: 16px 0
+
+.group__head
+  margin-bottom: 10px
+
+.group__title
+  display: flex
+  align-items: center
+  gap: 8px
+  font-size: 14px
+  font-weight: 650
+  letter-spacing: -.01em
+
+.group__desc
+  font-size: 12.5px
+  color: var(--text-2)
+  margin-top: 2px
+
 .cards
   display: grid
   grid-template-columns: repeat(4, 1fr)
   gap: 12px
-  margin: 16px 0
 
   @media (max-width: 899px)
     grid-template-columns: repeat(2, 1fr)
@@ -584,6 +603,8 @@ watch(
 .table-wrap
   max-height: 320px
   overflow-y: auto
+  // 開高低收共六欄，窄畫面要能橫向捲，不能讓整頁跟著跑
+  overflow-x: auto
   border-top: 1px solid var(--border)
 
 .table

@@ -29,7 +29,7 @@
             <div class="setting-row__label">Mock 模式</div>
             <div class="setting-row__desc">
               開啟時回傳示範資料，不呼叫 <code>POST /api/summarize</code>。
-              只影響影片摘要；大盤資料看下面的 Finnhub 設定。
+              只影響影片摘要；大盤資料看下面的 Alpaca 設定。
             </div>
           </div>
           <q-toggle v-model="settings.useMock" color="primary" />
@@ -40,8 +40,8 @@
         <div class="surface-head">
           <q-icon name="query_stats" size="18px" class="text-primary" />
           <div>
-            <div class="title">大盤資料（Finnhub）</div>
-            <div class="desc">「總體概況」頁的報價來源。沒填 Key 時顯示示範資料。</div>
+            <div class="title">大盤資料（Alpaca）</div>
+            <div class="desc">「總體概況」頁的來源。金鑰沒填齊時顯示示範資料。</div>
           </div>
           <q-space />
           <span :class="['pill', settings.hasMarketAccess ? 'pill--live' : 'pill--mock']">
@@ -52,29 +52,49 @@
 
         <div class="setting-row">
           <div class="setting-row__text">
-            <div class="setting-row__label">API Key</div>
+            <div class="setting-row__label">API Key ID</div>
             <div class="setting-row__desc">
-              到 <code>finnhub.io</code> 註冊免費方案即可取得。存在本機 localStorage。
-              <br >注意：不走後端代理時，這個 Key 會出現在瀏覽器的請求裡。
+              到 <code>alpaca.markets</code> 註冊，在 Paper Trading 的面板產生一組金鑰即可
+              （免費的 Basic 方案就有 IEX 的即時與歷史資料）。存在本機 localStorage。
             </div>
           </div>
           <q-input
-            v-model="settings.finnhubToken"
+            v-model="settings.alpacaKey"
             dense
             outlined
             clearable
             spellcheck="false"
             autocomplete="off"
-            :type="showToken ? 'text' : 'password'"
-            placeholder="貼上 Finnhub API Key"
+            placeholder="PK…"
+            class="setting-row__control setting-row__control--wide"
+          />
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row__text">
+            <div class="setting-row__label">API Secret</div>
+            <div class="setting-row__desc">
+              產生金鑰時只會顯示一次，關掉就要重新產生。
+              <br >注意：不走後端代理時，這組金鑰會出現在瀏覽器的請求標頭裡。
+            </div>
+          </div>
+          <q-input
+            v-model="settings.alpacaSecret"
+            dense
+            outlined
+            clearable
+            spellcheck="false"
+            autocomplete="off"
+            :type="showSecret ? 'text' : 'password'"
+            placeholder="貼上 Alpaca API Secret"
             class="setting-row__control setting-row__control--wide"
           >
             <template #append>
               <q-icon
-                :name="showToken ? 'visibility_off' : 'visibility'"
+                :name="showSecret ? 'visibility_off' : 'visibility'"
                 class="cursor-pointer"
                 size="18px"
-                @click="showToken = !showToken"
+                @click="showSecret = !showSecret"
               />
             </template>
           </q-input>
@@ -82,31 +102,53 @@
 
         <div class="setting-row">
           <div class="setting-row__text">
+            <div class="setting-row__label">報價 feed</div>
+            <div class="setting-row__desc">
+              只影響<strong>報價</strong>（hero 與卡片的數字）。<code>IEX</code> 的即時報價
+              免費方案就有，但只涵蓋 IEX 交易所的成交；<code>SIP</code> 的<em>即時</em>報價
+              要付費方案，免費方案選了會收到 subscription 錯誤。<br >
+              <strong>K 線不看這個設定</strong>：一律走 SIP 全市場行情（免費方案可以，
+              但最後一根會延遲 15 分鐘），因為 IEX 的開高低畫成 K 線會失真。
+            </div>
+          </div>
+          <q-select
+            v-model="settings.alpacaFeed"
+            dense
+            outlined
+            emit-value
+            map-options
+            class="setting-row__control"
+            :options="feedOptions"
+          />
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row__text">
+            <div class="setting-row__label">紙上交易金鑰</div>
+            <div class="setting-row__desc">
+              只影響盤中狀態（<code>/v2/clock</code> 在 trading API 上，紙上與實盤是不同網域）。
+              行情資料兩者共用，抓不到狀態時會退回用美東交易時段推算。
+            </div>
+          </div>
+          <q-toggle v-model="settings.alpacaPaper" color="primary" />
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row__text">
             <div class="setting-row__label">透過後端代理</div>
             <div class="setting-row__desc">
-              開啟後改打 <code>/api/finnhub/*</code>，Key 留在後端（正式環境建議這樣做）。
+              開啟後改打 <code>/api/alpaca/*</code>，金鑰留在後端（正式環境建議這樣做）。
             </div>
           </div>
-          <q-toggle v-model="settings.finnhubViaBackend" color="primary" />
+          <q-toggle v-model="settings.alpacaViaBackend" color="primary" />
         </div>
 
         <div class="setting-row">
           <div class="setting-row__text">
-            <div class="setting-row__label">即時成交串流</div>
+            <div class="setting-row__label">自動更新</div>
             <div class="setting-row__desc">
-              用 WebSocket 訂閱四個代號的成交（免費方案就有，不吃每分鐘 60 次的額度）。
-              走勢圖的「即時累積」靠它，關掉就只剩下面的輪詢。
-            </div>
-          </div>
-          <q-toggle v-model="settings.marketStream" color="primary" />
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-row__text">
-            <div class="setting-row__label">自動更新報價</div>
-            <div class="setting-row__desc">
-              REST 輪詢，補上前一日收盤與當日高低。免費方案上限每分鐘 60 次，
-              一次更新會用掉 4 個代號的額度。
+              REST 輪詢：報價、歷史 K 線與盤中狀態。
+              一次更新用掉 3 次請求，免費方案上限每分鐘 200 次。
             </div>
           </div>
           <div class="setting-row__control row items-center no-wrap q-gutter-sm">
@@ -181,7 +223,12 @@ import { useSettingsStore } from '@/stores/settings'
 
 const settings = useSettingsStore()
 
-const showToken = ref(false)
+const showSecret = ref(false)
+
+const feedOptions = [
+  { label: 'IEX（免費）', value: 'iex' },
+  { label: 'SIP（付費方案）', value: 'sip' }
+]
 
 const intervalOptions = [
   { label: '每 30 秒', value: 30 },

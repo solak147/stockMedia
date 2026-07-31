@@ -19,25 +19,32 @@ export const useSettingsStore = defineStore('settings', () => {
   const language = ref(saved.language ?? 'zh-TW')
   const style = ref(saved.style ?? 'bullet')
 
-  // ── 大盤（Finnhub）─────────────────────────────────────────
-  // 直接從瀏覽器打 finnhub.io 最快能跑，但 key 會出現在前端；
-  // 正式環境把 finnhubViaBackend 開起來，改由 /api/finnhub 代理。
-  const finnhubToken = ref(saved.finnhubToken ?? '')
-  const finnhubViaBackend = ref(saved.finnhubViaBackend ?? false)
+  // ── 大盤（Alpaca）───────────────────────────────────────────
+  // data.alpaca.markets 與 paper-api 都有開 CORS、也允許帶 APCA-API-* 標頭，
+  // 所以瀏覽器直接打最快能跑，但金鑰會出現在前端；
+  // 正式環境把 alpacaViaBackend 開起來，改由 /api/alpaca 代理。
+  const alpacaKey = ref(saved.alpacaKey ?? '')
+  const alpacaSecret = ref(saved.alpacaSecret ?? '')
+  // 免費方案（Basic）只有 iex；sip 要付費方案
+  const alpacaFeed = ref(saved.alpacaFeed ?? 'iex')
+  // /v2/clock 在 trading API 上，紙上交易與實盤是不同的網域
+  const alpacaPaper = ref(saved.alpacaPaper ?? true)
+  const alpacaViaBackend = ref(saved.alpacaViaBackend ?? false)
   const marketAutoRefresh = ref(saved.marketAutoRefresh ?? false)
   const marketRefreshSec = ref(saved.marketRefreshSec ?? 60)
-  // WebSocket 即時成交串流。免費方案就有，也不吃 REST 額度，所以預設開著。
-  const marketStream = ref(saved.marketStream ?? true)
 
-  // 傳給 services/finnhub 的認證設定
-  const finnhubAuth = computed(() => ({
-    token: finnhubToken.value.trim(),
-    viaBackend: finnhubViaBackend.value
+  // 傳給 services/alpaca 的認證設定
+  const alpacaAuth = computed(() => ({
+    key: alpacaKey.value.trim(),
+    secret: alpacaSecret.value.trim(),
+    feed: alpacaFeed.value,
+    paper: alpacaPaper.value,
+    viaBackend: alpacaViaBackend.value
   }))
 
-  /** 有沒有辦法拿到真實資料（有 key，或走後端代理） */
+  /** 有沒有辦法拿到真實資料（金鑰齊了，或走後端代理） */
   const hasMarketAccess = computed(
-    () => finnhubViaBackend.value || !!finnhubToken.value.trim()
+    () => alpacaViaBackend.value || !!(alpacaKey.value.trim() && alpacaSecret.value.trim())
   )
 
   watch(
@@ -45,11 +52,13 @@ export const useSettingsStore = defineStore('settings', () => {
       useMock,
       language,
       style,
-      finnhubToken,
-      finnhubViaBackend,
+      alpacaKey,
+      alpacaSecret,
+      alpacaFeed,
+      alpacaPaper,
+      alpacaViaBackend,
       marketAutoRefresh,
-      marketRefreshSec,
-      marketStream
+      marketRefreshSec
     ],
     () => {
       try {
@@ -59,11 +68,13 @@ export const useSettingsStore = defineStore('settings', () => {
             useMock: useMock.value,
             language: language.value,
             style: style.value,
-            finnhubToken: finnhubToken.value,
-            finnhubViaBackend: finnhubViaBackend.value,
+            alpacaKey: alpacaKey.value,
+            alpacaSecret: alpacaSecret.value,
+            alpacaFeed: alpacaFeed.value,
+            alpacaPaper: alpacaPaper.value,
+            alpacaViaBackend: alpacaViaBackend.value,
             marketAutoRefresh: marketAutoRefresh.value,
-            marketRefreshSec: marketRefreshSec.value,
-            marketStream: marketStream.value
+            marketRefreshSec: marketRefreshSec.value
           })
         )
       } catch {
@@ -76,12 +87,14 @@ export const useSettingsStore = defineStore('settings', () => {
     useMock,
     language,
     style,
-    finnhubToken,
-    finnhubViaBackend,
+    alpacaKey,
+    alpacaSecret,
+    alpacaFeed,
+    alpacaPaper,
+    alpacaViaBackend,
     marketAutoRefresh,
     marketRefreshSec,
-    marketStream,
-    finnhubAuth,
+    alpacaAuth,
     hasMarketAccess
   }
 })
