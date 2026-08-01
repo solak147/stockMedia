@@ -35,6 +35,15 @@
         <q-btn flat dense no-caps size="12px" color="negative" label="重試" @click="store.refresh()" />
       </div>
 
+      <!-- 快取：抓到新資料前先畫上次的，最後一根一定是舊的，要講清楚 -->
+      <div v-if="store.historyCachedAt" class="banner">
+        <q-icon name="history" size="18px" />
+        <div class="banner__text">
+          K 線是 <strong>{{ cachedLabel }}</strong> 存在這台瀏覽器的快取，
+          最後一根還沒更新。抓到新資料後會自動換掉。
+        </div>
+      </div>
+
       <!-- 狀態列：盤中狀態與輪詢。時間範圍只影響 K 線圖，所以放在圖自己的標題列 -->
       <div class="filters">
         <span v-if="marketStatusLabel" class="pill" :class="marketStatusClass">
@@ -282,6 +291,14 @@ const marketStatusLabel = computed(() => {
 })
 
 const marketStatusClass = computed(() => (store.marketStatus?.isOpen ? 'pill--live' : ''))
+
+const cachedLabel = computed(() => {
+  const d = new Date(store.historyCachedAt)
+  const sameDay = d.toDateString() === new Date().toDateString()
+  const time = d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
+  if (sameDay) return `今天 ${time}`
+  return `${d.toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })} ${time}`
+})
 
 const updatedLabel = computed(() => {
   const d = new Date(store.lastUpdated)

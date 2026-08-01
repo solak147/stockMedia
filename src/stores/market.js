@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   DEFAULT_PERIOD,
   DEFAULT_SYMBOL,
@@ -25,6 +25,40 @@ import { useSettingsStore } from '@/stores/settings'
 //   報價（hero、卡片數字）走 /v2/stocks/snapshots，靠 REST 輪詢更新。
 // ─────────────────────────────────────────────────────────────
 
+// ── K 線快取 ─────────────────────────────────────────────────
+// 重整後先把上次抓到的 K 線畫出來，再背景更新，省掉白畫面。
+// 快取只是加速，不是資料來源：每次成功的 fetch 都會整段覆蓋掉，
+// 尤其最後一根（日K 盤中就是今天）在快取裡一定是舊的。
+const HISTORY_KEY = 'stock-media:market-history'
+const HISTORY_VERSION = 1
+// 超過一週的那一段先丟掉，重抓比修補中間缺的那幾根單純。
+// 時效是每段各自算的：日K 一直在更新，不該讓放了很久的月K 跟著續命。
+const HISTORY_TTL = 7 * 864e5
+
+function loadHistoryCache () {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY))
+    if (!raw || raw.version !== HISTORY_VERSION) return null
+
+    const now = Date.now()
+    const points = {}
+    const at = {}
+    for (const [key, bars] of Object.entries(raw.points || {})) {
+      const ts = raw.at?.[key]
+      if (!Array.isArray(bars) || !bars.length) continue
+      if (!Number.isFinite(ts) || now - ts > HISTORY_TTL) continue
+      points[key] = bars
+      at[key] = ts
+    }
+    if (!Object.keys(points).length) return null
+
+    return { points, at, barMode: raw.barMode || null }
+  } catch {
+    // 壞掉的 JSON、無痕模式讀不到：當作沒有快取
+    return null
+  }
+}
+
 export const useMarketStore = defineStore('market', () => {
   const settings = useSettingsStore()
 
@@ -33,10 +67,23 @@ export const useMarketStore = defineStore('market', () => {
   const selected = ref(DEFAULT_SYMBOL)
   const period = ref(DEFAULT_PERIOD)
 
+  // 示範資料不進快取（每次重產就好，而且它的時間軸跟著現在跑），
+  // 所以沒金鑰時也不用還原——還原了下一秒也會被 mock 蓋掉，只是閃一下。
+  const cached = settings.hasMarketAccess ? loadHistoryCache() : null
+
   const quotes = ref({}) // symbol -> quote
-  const historyMap = ref({}) // `symbol:period` -> [{ t, o, h, l, c }]
-  const historySrc = ref({}) // `symbol:period` -> 'bars' | 'mock'
-  const barMode = ref(null) // K 線實際用到的 feed 策略：sip / sip-delayed / iex
+  const historyMap = ref(cached ? { ...cached.points } : {}) // `symbol:period` -> [{ t, o, h, l, c }]
+  const historySrc = ref(
+    cached ? Object.fromEntries(Object.keys(cached.points).map((k) => [k, 'bars'])) : {}
+  ) // `symbol:period` -> 'bars' | 'mock'
+  const barMode = ref(cached?.barMode || null) // K 線實際用到的 feed 策略：sip / sip-delayed / iex
+
+  // `symbol:period` -> 這段 K 線是什麼時候從 Alpaca 抓下來的（存回快取時要寫進去，
+  // 時效才能一段一段各自算）
+  const historyAt = ref(cached ? { ...cached.at } : {})
+  // 還沒被這次的 fetch 蓋掉、直接從快取畫出來的那些段。
+  // 用集合而不是比時間戳：兩者可能落在同一毫秒，比大小會分不出來。
+  const fromCache = ref(new Set(cached ? Object.keys(cached.points) : []))
 
   const loading = ref(false) // 首次載入才顯示骨架
   const refreshing = ref(false) // 重新抓時畫面保留舊圖，只降透明度
@@ -58,17 +105,59 @@ export const useMarketStore = defineStore('market', () => {
   const session = computed(() => currentSession(sessionTick.value))
 
   // ── 歷史 K 線 ───────────────────────────────────────────────
+  /** 只存真實 K 線；沒有可存的（例如切回示範資料）就把快取清掉 */
+  function saveHistoryCache () {
+    const points = {}
+    const at = {}
+    for (const [key, bars] of Object.entries(historyMap.value)) {
+      if (historySrc.value[key] !== 'bars' || !bars.length) continue
+      if (!Number.isFinite(historyAt.value[key])) continue
+      points[key] = bars
+      at[key] = historyAt.value[key]
+    }
+
+    try {
+      if (!Object.keys(points).length) {
+        localStorage.removeItem(HISTORY_KEY)
+        return
+      }
+      localStorage.setItem(
+        HISTORY_KEY,
+        JSON.stringify({
+          version: HISTORY_VERSION,
+          barMode: barMode.value,
+          points,
+          at
+        })
+      )
+    } catch {
+      // 無痕模式或空間不足。快取只是加速，寫不進去就整份放棄，
+      // 免得留下半套資料下次被當成完整快取讀回來。
+      try {
+        localStorage.removeItem(HISTORY_KEY)
+      } catch { /* 連刪都不行就算了 */ }
+    }
+  }
+
+  // historyMap 每次都是整份換掉（不是原地改），所以淺層 watch 就夠
+  watch(historyMap, saveHistoryCache)
+
   function historyFor (symbol, periodValue = period.value) {
     const key = `${symbol}:${periodValue}`
     return {
       points: historyMap.value[key] || [],
-      source: historySrc.value[key] || null
+      source: historySrc.value[key] || null,
+      // 這次還沒重抓、直接沿用上次存下來的：最後一根一定是舊的
+      cachedAt: fromCache.value.has(key) ? historyAt.value[key] || null : null
     }
   }
 
   const currentQuote = computed(() => quotes.value[selected.value] || null)
   const currentHistory = computed(() => historyFor(selected.value))
   const currentPeriod = computed(() => findPeriod(period.value))
+
+  /** 目前這張圖畫的是快取時，快取存下來的時間；已經重抓過就是 null */
+  const historyCachedAt = computed(() => currentHistory.value.cachedAt)
 
   /** K 線 feed 的顯示名稱（'SIP' / 'SIP（延遲 15 分）' / 'IEX'） */
   const barFeedLabel = computed(() => barModeLabel(barMode.value))
@@ -112,18 +201,53 @@ export const useMarketStore = defineStore('market', () => {
     quotes.value = { ...quotes.value, ...(await fetchSnapshots(symbolList, settings.alpacaAuth)) }
   }
 
-  async function loadHistory () {
+  /**
+   * 這個週期的 K 線還用不用重抓。
+   *
+   * 收盤後 K 線就定案了：最後一根不會再動，下一根要等明天開盤才出現，
+   * 所以只要快取是「這次收盤之後」抓的，整晚（到隔天開盤前）都不必再打。
+   * 盤中則一定要抓——最後一根正在跑，那正是使用者在看的那根。
+   *
+   * 假日不認（marketSession 沒有假日表），所以假日會照打；多打幾次而已，不會拿到錯的資料。
+   */
+  function historyIsFresh (p) {
+    const s = session.value
+    if (!s || s.isOpen) return false
+    return symbolList.every((symbol) => {
+      const at = historyAt.value[`${symbol}:${p}`]
+      return Number.isFinite(at) && at > s.end
+    })
+  }
+
+  async function loadHistory ({ force = false } = {}) {
     const p = period.value
+
+    if (!isMock.value && !force && historyIsFresh(p)) {
+      // 沿用快取。這時它跟重抓的結果一模一樣，所以不算「舊資料」，
+      // 要把快取標記拿掉，免得畫面一直掛著「這是快取」的提示
+      const stale = new Set(fromCache.value)
+      for (const symbol of symbolList) stale.delete(`${symbol}:${p}`)
+      fromCache.value = stale
+      return
+    }
 
     if (isMock.value) {
       const pts = { ...historyMap.value }
       const src = { ...historySrc.value }
+      const at = { ...historyAt.value }
+      const stale = new Set(fromCache.value)
       for (const s of symbols) {
-        pts[`${s.symbol}:${p}`] = mockSeries({ symbol: s.symbol, period: p })
-        src[`${s.symbol}:${p}`] = 'mock'
+        const key = `${s.symbol}:${p}`
+        pts[key] = mockSeries({ symbol: s.symbol, period: p })
+        src[key] = 'mock'
+        // 示範資料不進快取，也不該算年紀
+        delete at[key]
+        stale.delete(key)
       }
       historyMap.value = pts
       historySrc.value = src
+      historyAt.value = at
+      fromCache.value = stale
       barMode.value = null
       return
     }
@@ -135,12 +259,20 @@ export const useMarketStore = defineStore('market', () => {
 
     const pts = { ...historyMap.value }
     const src = { ...historySrc.value }
+    const at = { ...historyAt.value }
+    const stale = new Set(fromCache.value)
+    const now = Date.now()
     for (const symbol of symbolList) {
-      pts[`${symbol}:${p}`] = bars[symbol] || []
-      src[`${symbol}:${p}`] = 'bars'
+      const key = `${symbol}:${p}`
+      pts[key] = bars[symbol] || []
+      src[key] = 'bars'
+      at[key] = now
+      stale.delete(key) // 抓到新的了，這段就不再算快取
     }
     historyMap.value = pts
     historySrc.value = src
+    historyAt.value = at
+    fromCache.value = stale
   }
 
   async function loadClock () {
@@ -159,8 +291,12 @@ export const useMarketStore = defineStore('market', () => {
     }
   }
 
-  /** silent = 背景輪詢，不清畫面、不搶錯誤訊息 */
-  async function refresh ({ silent = false } = {}) {
+  /**
+   * silent = 背景輪詢，不清畫面、不搶錯誤訊息。
+   * force  = 連收盤後也硬抓一次 K 線。預設綁在「不是背景輪詢」上：
+   *          使用者自己按重新整理就該真的重抓，背景輪詢才省。
+   */
+  async function refresh ({ silent = false, force = !silent } = {}) {
     if (refreshing.value) return
     const firstLoad = !currentHistory.value.points.length && !currentQuote.value
     refreshing.value = true
@@ -168,7 +304,7 @@ export const useMarketStore = defineStore('market', () => {
     if (!silent) error.value = ''
 
     // 一項失敗不該讓另一項也沒資料，所以各自 settle，錯誤取第一個
-    const results = await Promise.allSettled([loadQuotes(), loadHistory(), loadClock()])
+    const results = await Promise.allSettled([loadQuotes(), loadHistory({ force }), loadClock()])
 
     // loadClock 自己吞錯（有推算的後備），所以只看前兩項決定成功與否；
     // 有失敗時時間戳留在上一次真的抓到資料的時間，才不會蓋掉錯誤訊息的語意
@@ -201,7 +337,8 @@ export const useMarketStore = defineStore('market', () => {
    */
   function reloadForAuthChange () {
     resetBarMode()
-    return refresh({ silent: true })
+    // 換了帳號／feed，快取那份是別組金鑰拿到的，不能因為「收盤後」就跳過
+    return refresh({ silent: true, force: true })
   }
 
   async function setPeriod (value) {
@@ -252,6 +389,7 @@ export const useMarketStore = defineStore('market', () => {
     error,
     notice,
     lastUpdated,
+    historyCachedAt,
     marketStatus,
     isMock,
     barMode,
