@@ -1,6 +1,6 @@
 # Stock Media
 
-Vue 3 + Quasar 2 + Vite。兩個功能：YouTube 股市影片摘要，以及美股大盤總體概況。
+Vue 3 + Quasar 2 + Vite。三個功能：YouTube 股市影片摘要、美股大盤總體概況，以及財經新聞。
 
 ## 開發
 
@@ -89,6 +89,7 @@ npm run preview
 | `GET /v2/stocks/bars` | K 線的開高低收 |
 | `GET /v2/stocks/snapshots` | 報價。一次拿到最新成交、當日 K、前一日 K，所以現價／當日高低／前收都在同一次請求裡 |
 | `GET /v2/clock`（trading API） | 盤中狀態 |
+| `GET /v1beta1/news` | 財經新聞（見下面「財經新聞」一節） |
 
 前兩個都吃 `symbols=SPY,QQQ,DIA,IWM`，四個代號合起來算一次請求，
 所以一次更新只花 **3 次**額度（免費方案 200 次／分）。
@@ -135,6 +136,55 @@ GET  /api/alpaca/trading/v2/clock
      （兩者都補上 APCA-API-KEY-ID / APCA-API-SECRET-KEY）
 ```
 
+## 財經新聞（Alpaca）
+
+「財經新聞」頁走 `GET /v1beta1/news`（`data.alpaca.markets`），供稿來源是 Benzinga 等，
+用的是**同一組金鑰**，不必另外設定；沒填金鑰時一樣顯示示範資料。
+
+新聞跟行情不同，**沒有 feed 的概念**，也沒有「不能查最近 15 分鐘」那種限制，
+免費方案拿到的就是最新的。
+
+| 參數 | 這裡怎麼帶 | 為什麼 |
+|---|---|---|
+| `symbols` | 主題那一組代號，或使用者自己填的 | Alpaca 沒有分類參數，「主題」就是自己挑一組代號 |
+| `limit` | `50`（API 上限） | 抓滿一頁，省請求數 |
+| `sort` | `desc` | 由新到舊 |
+| `include_content` | `false` | 內文是整篇 HTML，列表用不到；要看全文就開原文連結 |
+| `exclude_contentless` | `true` | 只有標題沒有內文的（多半是自動發稿）在列表上是空的一列 |
+| `page_token` | 「載入更多」時帶上一次的 `next_page_token` | 往更舊的方向接一頁 |
+
+四個主題（`services/news.js` 的 `NEWS_TOPICS`）都只是一組代號：
+全部市場（不帶 `symbols`）、大盤 ETF、權值股、利率與原物料。
+自訂代號填了就蓋掉主題，最多 10 個。
+
+**關鍵字是前端篩的**：Alpaca 沒有全文搜尋參數，所以搜尋只會篩「已經載入的那幾則」，
+UI 上把 `符合 N / 共 M 則` 兩個數字都寫出來，避免誤會成搜了全部歷史。
+
+自動更新沿用設定頁的「自動更新」開關，但間隔固定 **5 分鐘**（新聞不像報價會一直跳）。
+
+### 兩層快取
+
+| | 放哪 | 存什麼 | 活多久 | 作用 |
+|---|---|---|---|---|
+| `memo` | 記憶體（`stores/news.js`） | 整份列表 + 翻頁游標 | 這個分頁的生命週期 | 兩分鐘內**不重打** |
+| `localStorage` | `stock-media:news` | 只有第一頁，一組條件一份、最多 6 份 | 2 小時 | 重整後不閃骨架 |
+
+新鮮窗 2 分鐘（`FRESH_MS`）只認 `memo`：切到別頁再切回來、主題按來按去都不會重打 API，
+連翻到第幾頁都留著。使用者自己按重新整理一律強制重抓（`load()` 的 `force` 預設 = 「不是背景更新」）。
+
+`localStorage` 那層**不**參與新鮮窗，因為它沒有游標——跳過重抓的話「載入更多」會消失、
+畫面會變成「已經到最後一則」，那是錯的。所以重整後一定會抓一次，
+在那之前畫面上會標示「這是快取」。
+
+換金鑰或切換代理時 `memo` 整個清掉並強制重抓，不然會停在示範資料或上一組金鑰的結果。
+
+走後端代理時路徑一樣是原樣轉出去：
+
+```
+GET /api/alpaca/data/v1beta1/news?symbols=SPY,QQQ&limit=50&sort=desc
+  -> https://data.alpaca.markets/v1beta1/news?…
+```
+
 ## 目錄結構
 
 ```
@@ -152,6 +202,7 @@ src/
 ├── pages/
 │   ├── SummaryPage.vue         # 貼連結 → 產生摘要
 │   ├── MarketPage.vue          # 總體概況：報價卡 + K 線圖 + 數值表
+│   ├── NewsPage.vue            # 財經新聞：主題／代號篩選 + 列表 + 載入更多
 │   ├── HistoryPage.vue         # localStorage 摘要紀錄
 │   ├── SettingsPage.vue        # mock 模式 / Alpaca / 語言 / 摘要風格
 │   └── NotFoundPage.vue
@@ -162,11 +213,13 @@ src/
 ├── stores/                     # Pinia（setup store 寫法）
 │   ├── summary.js              # 輸入、loading、current、history
 │   ├── market.js               # 報價、K 線、週期切換、輪詢
+│   ├── news.js                 # 新聞列表、主題／代號條件、翻頁、快取
 │   └── settings.js             # 偏好設定，持久化到 localStorage
 ├── services/
 │   ├── http.js                 # axios instance，baseURL = /api
 │   ├── youtube.js              # videoId 解析、摘要 API、mock 實作
-│   └── alpaca.js               # 代號/週期設定、feed 降級階梯、bars 與 snapshots、mock 產生器
+│   ├── alpaca.js               # 代號/週期設定、feed 降級階梯、bars 與 snapshots、mock 產生器
+│   └── news.js                 # /v1beta1/news：主題定義、欄位整理、mock 產生器（共用 alpaca.js 的 request）
 └── utils/
     ├── format.js               # 價格、漲跌、時間軸的顯示格式
     └── marketSession.js        # 美東交易時段（Intl 取牆上時間，含日光節約）
@@ -252,3 +305,6 @@ POST /api/summarize
       股息會讓走勢看起來比總報酬低約 15~20%
 - [ ] 往左拖到底時載入更早的資料（現在是一次抓固定長度，拖到頭就沒有了）
 - [ ] 把摘要提到的個股跟大盤 K 線放在一起看
+- [ ] 新聞的關鍵字搜尋（現在只篩已載入的那幾則，Alpaca 沒有全文搜尋參數，
+      要做得靠後端自己存一份索引）
+- [ ] 把摘要抓到的 tickers 直接帶去新聞頁當篩選條件

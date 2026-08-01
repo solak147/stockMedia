@@ -34,6 +34,26 @@ export function formatAxisTime (ts, spanMs) {
   return d.toLocaleDateString('zh-TW', { year: '2-digit', month: 'numeric' })
 }
 
+/**
+ * 相對時間（新聞列表用）：一天以內講「幾分鐘／幾小時前」，
+ * 再久就直接給日期——「37 小時前」還要自己換算，不如寫日期。
+ */
+export function formatRelativeTime (ts, now = Date.now()) {
+  const diff = now - ts
+  if (!Number.isFinite(diff)) return ''
+  if (diff < 60e3) return '剛剛'
+  if (diff < 36e5) return `${Math.floor(diff / 60e3)} 分鐘前`
+  if (diff < 864e5) return `${Math.floor(diff / 36e5)} 小時前`
+
+  const d = new Date(ts)
+  const sameYear = d.getFullYear() === new Date(now).getFullYear()
+  return d.toLocaleDateString('zh-TW', {
+    year: sameYear ? undefined : 'numeric',
+    month: 'numeric',
+    day: 'numeric'
+  })
+}
+
 export function formatFullTime (ts, spanMs) {
   const d = new Date(ts)
   if (!Number.isFinite(d.getTime())) return ''

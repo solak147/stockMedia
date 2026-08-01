@@ -62,7 +62,7 @@ export function apiError (code, message) {
   return err
 }
 
-const MESSAGES = {
+export const MESSAGES = {
   'no-key': '尚未設定 Alpaca API Key',
   auth: 'Alpaca 金鑰無效或沒有這個端點的權限',
   premium: '這筆資料超出 Alpaca 方案允許的範圍（SIP 即時行情要付費方案），報價請改用 IEX',
@@ -96,7 +96,8 @@ function baseFor (api, auth) {
   return ALPACA_DATA_BASE
 }
 
-function request (api, path, params, auth = {}) {
+// 匯出給 services/news.js 用：新聞是同一組金鑰、同一套錯誤分類，只是路徑不同
+export function request (api, path, params, auth = {}) {
   const { key, secret, viaBackend } = auth
   if (!viaBackend && !(key && secret)) {
     return Promise.reject(apiError('no-key', MESSAGES['no-key']))

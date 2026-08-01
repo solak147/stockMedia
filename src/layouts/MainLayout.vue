@@ -128,6 +128,7 @@ const navGroups = computed(() => [
     items: [
       { label: '影片摘要', icon: 'auto_awesome', to: '/' },
       { label: '總體概況', icon: 'query_stats', to: '/market' },
+      { label: '財經新聞', icon: 'newspaper', to: '/news' },
       { label: '摘要紀錄', icon: 'inventory_2', to: '/history', count: summary.history.length }
     ]
   },

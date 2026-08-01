@@ -16,6 +16,12 @@ const routes = [
         meta: { title: '總體概況' }
       },
       {
+        path: 'news',
+        name: 'news',
+        component: () => import('@/pages/NewsPage.vue'),
+        meta: { title: '財經新聞' }
+      },
+      {
         path: 'history',
         name: 'history',
         component: () => import('@/pages/HistoryPage.vue'),

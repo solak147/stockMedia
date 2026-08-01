@@ -41,7 +41,7 @@
           <q-icon name="query_stats" size="18px" class="text-primary" />
           <div>
             <div class="title">大盤資料（Alpaca）</div>
-            <div class="desc">「總體概況」頁的來源。金鑰沒填齊時顯示示範資料。</div>
+            <div class="desc">「總體概況」與「財經新聞」兩頁的來源。金鑰沒填齊時顯示示範資料。</div>
           </div>
           <q-space />
           <span :class="['pill', settings.hasMarketAccess ? 'pill--live' : 'pill--mock']">
@@ -149,6 +149,7 @@
             <div class="setting-row__desc">
               REST 輪詢：報價、歷史 K 線與盤中狀態。
               一次更新用掉 3 次請求，免費方案上限每分鐘 200 次。
+              <br >「財經新聞」頁也吃這個開關，但間隔固定 5 分鐘（新聞不需要每分鐘重抓）。
             </div>
           </div>
           <div class="setting-row__control row items-center no-wrap q-gutter-sm">
