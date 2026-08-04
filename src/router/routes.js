@@ -2,6 +2,8 @@ const routes = [
   {
     path: '/',
     component: () => import('@/layouts/MainLayout.vue'),
+    // 登入不是進站門檻，所以這裡沒有 requiresAuth：
+    // 每一頁都進得去，要登入是按右上角那顆按鈕（MainLayout 的 AuthDialog）。
     children: [
       {
         path: '',

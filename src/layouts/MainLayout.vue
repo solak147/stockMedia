@@ -98,27 +98,105 @@
           <q-tooltip>{{ $q.dark.isActive ? '淺色模式' : '深色模式' }}</q-tooltip>
         </q-btn>
 
-        <div class="avatar">KV</div>
+        <!-- 未登入：右上角一顆登入按鈕，按了跳彈窗（不換頁）。
+             auth.ready 之前兩顆都不畫 —— 還在讀 IndexedDB，這時候顯示「登入」
+             會讓已登入的人看到閃動。留一個等寬的位子避免版面跳動。 -->
+        <div v-if="!auth.ready" class="user-slot" aria-hidden="true" />
+
+        <q-btn
+          v-else-if="!auth.isLoggedIn"
+          unelevated
+          no-caps
+          dense
+          icon="login"
+          label="登入"
+          class="btn-brand login-btn"
+          @click="authOpen = true"
+        />
+
+        <!-- 已登入：頭像 + 帳號選單 -->
+        <q-btn
+          v-else
+          flat
+          round
+          dense
+          class="user-btn"
+          :aria-label="`帳號選單：${auth.displayName}`"
+        >
+          <!-- Google 的頭像圖若載不出來（換過帳號、被擋圖）就退回文字縮寫，
+               不要留一個破圖。referrerpolicy 是必要的：
+               googleusercontent 帶 referrer 時會回 403 -->
+          <img
+            v-if="auth.user.photoURL && !photoFailed"
+            class="avatar avatar--photo"
+            :src="auth.user.photoURL"
+            alt=""
+            referrerpolicy="no-referrer"
+            @error="photoFailed = true"
+          >
+          <div v-else class="avatar">{{ auth.initials }}</div>
+
+          <q-menu anchor="bottom right" self="top right" :offset="[0, 8]">
+            <div class="user-menu">
+              <div class="user-menu__head">
+                <div class="user-menu__name">{{ auth.displayName }}</div>
+                <div class="user-menu__mail">{{ auth.user.email }}</div>
+                <span class="pill user-menu__pill">
+                  <q-icon :name="auth.isGoogleAccount ? 'account_circle' : 'mail'" size="13px" />
+                  {{ auth.isGoogleAccount ? 'Google 帳號' : 'Email 登入' }}
+                </span>
+              </div>
+              <q-list dense class="user-menu__list">
+                <q-item v-close-popup clickable to="/settings">
+                  <q-item-section avatar><q-icon name="tune" size="18px" /></q-item-section>
+                  <q-item-section>設定</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="onLogout">
+                  <q-item-section avatar><q-icon name="logout" size="18px" /></q-item-section>
+                  <q-item-section>登出</q-item-section>
+                </q-item>
+              </q-list>
+            </div>
+          </q-menu>
+        </q-btn>
       </div>
     </q-header>
 
     <q-page-container>
       <router-view />
     </q-page-container>
+
+    <AuthDialog v-model="authOpen" />
   </q-layout>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useQuasar } from 'quasar'
+import AuthDialog from '@/components/AuthDialog.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import { useSummaryStore } from '@/stores/summary'
 
+const $q = useQuasar()
 const route = useRoute()
+const auth = useAuthStore()
 const settings = useSettingsStore()
 const summary = useSummaryStore()
 
 const drawer = ref(false)
+const authOpen = ref(false)
+const photoFailed = ref(false)
+
+// 換人登入時要讓頭像重試一次，不然前一個人的載入失敗會一直沾著
+watch(() => auth.user?.photoURL, () => { photoFailed.value = false })
+
+async function onLogout () {
+  await auth.logout()
+  // 不換頁：沒有哪一頁需要登入，登出後留在原地就好
+  if (!auth.error) $q.notify({ type: 'positive', message: '已登出' })
+}
 
 const pageTitle = computed(() => route.meta.title || '影片摘要')
 
@@ -287,10 +365,38 @@ const navGroups = computed(() => [
   @media (max-width: 599px)
     display: none
 
+// ── 帳號 ────────────────────────────────────
+// auth.ready 之前的佔位：跟登入按鈕差不多寬，狀態確定時版面不跳
+.user-slot
+  width: 76px
+  height: 32px
+  margin-left: 4px
+
+.login-btn
+  height: 32px
+  margin-left: 4px
+  padding: 0 12px
+  border-radius: 999px
+  font-size: 13px
+
+  :deep(.q-btn__content)
+    gap: 5px
+
+  :deep(.q-icon)
+    font-size: 16px
+
+.user-btn
+  margin-left: 4px
+  padding: 0
+
+  // 頭像自己就是圓的，Quasar 的 ripple 方框會露出來
+  :deep(.q-btn__content)
+    width: 32px
+    height: 32px
+
 .avatar
   width: 32px
   height: 32px
-  margin-left: 4px
   border-radius: 50%
   display: grid
   place-items: center
@@ -300,6 +406,48 @@ const navGroups = computed(() => [
   color: #fff
   background: linear-gradient(135deg, #3d4a63, #1f2736)
 
+.avatar--photo
+  display: block
+  object-fit: cover
+  background: var(--bg-inset)
+
 body.body--dark .avatar
   background: linear-gradient(135deg, #56637f, #2c3547)
+
+.user-menu
+  min-width: 230px
+
+.user-menu__head
+  padding: 14px 16px 12px
+  border-bottom: 1px solid var(--border)
+
+.user-menu__name
+  font-size: 13.5px
+  font-weight: 650
+  letter-spacing: -.01em
+  color: var(--text-1)
+
+.user-menu__mail
+  margin-top: 2px
+  font-size: 12px
+  color: var(--text-2)
+  overflow-wrap: anywhere
+
+.user-menu__pill
+  margin-top: 10px
+  height: 22px
+  font-size: 11px
+
+.user-menu__list
+  padding: 6px
+
+  .q-item
+    border-radius: var(--radius-sm)
+    min-height: 38px
+    font-size: 13px
+    color: var(--text-1)
+
+  :deep(.q-item__section--avatar)
+    min-width: 28px
+    color: var(--text-2)
 </style>

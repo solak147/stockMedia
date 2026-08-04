@@ -1,4 +1,9 @@
-import http from './http'
+import { httpsCallable } from 'firebase/functions'
+import {
+  firebaseFunctions,
+  functionsErrorMessage,
+  isFirebaseConfigured
+} from './firebase'
 
 /** 從各種 YouTube 網址格式抽出 videoId；抽不到回傳 null */
 export function extractVideoId (input) {
@@ -37,13 +42,33 @@ export function watchUrl (videoId) {
 }
 
 /**
- * 取得影片摘要。
- * 後端需提供 POST /api/summarize { videoId, language, style }
- *   -> { videoId, title, channel, publishedAt, duration, summary, bullets[], tickers[] }
- * 後端還沒好時，設定頁可切成 mock 模式先跑前端流程。
+ * 取得影片摘要 —— 打 Firebase Functions 的 callable `summarize`
+ * （原始碼在 functions/index.js：YouTube 字幕 → OpenAI）。
+ *
+ * 送 { videoId, language, style }，回
+ *   { videoId, title, channel, publishedAt, duration, summary, bullets[], tickers[],
+ *     source, transcriptLang, isAutoCaption, model, usage, cached? }
+ *
+ * 用 callable 而不是 axios 打 /api 的原因：Firebase SDK 會自動帶 ID token，
+ * 後端不用自己驗，前端也不用處理 CORS。所以這條路**不經過 vite 的 /api proxy**，
+ * 本機要嘛連 emulator（VITE_FUNCTIONS_EMULATOR=true），要嘛直接打雲端的 function。
+ *
+ * 後端還沒部署好時，設定頁可切成 mock 模式先跑前端流程。
  */
 export async function summarizeVideo ({ videoId, language = 'zh-TW', style = 'bullet' }) {
-  return http.post('/summarize', { videoId, language, style })
+  if (!isFirebaseConfigured) {
+    throw new Error('尚未設定 Firebase，摘要功能無法使用（可先到「設定」頁開 Mock 模式）。')
+  }
+
+  // 兩小時的影片會走分段摘要，跑好幾分鐘是正常的；SDK 預設 70 秒會先斷掉
+  const call = httpsCallable(firebaseFunctions(), 'summarize', { timeout: 9 * 60 * 1000 })
+
+  try {
+    const { data } = await call({ videoId, language, style })
+    return data
+  } catch (err) {
+    throw new Error(functionsErrorMessage(err))
+  }
 }
 
 /** 前端開發用假資料，介面/流程可以先跑起來 */

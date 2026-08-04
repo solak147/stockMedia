@@ -1,6 +1,8 @@
 # Stock Media
 
 Vue 3 + Quasar 2 + Vite。三個功能：YouTube 股市影片摘要、美股大盤總體概況，以及財經新聞。
+登入走 Firebase Authentication（Google 帳號 / Email 密碼），
+影片摘要走 Firebase Functions 串 OpenAI（`functions/`，詳見下面那節）。
 
 ## 開發
 
@@ -11,9 +13,78 @@ npm run build    # 輸出到 dist/
 npm run preview
 ```
 
+摘要後端要另外跑：
+
+```bash
+cd functions && npm install
+firebase emulators:start --only functions   # 127.0.0.1:5001
+```
+
+再把 `.env.local` 的 `VITE_FUNCTIONS_EMULATOR` 設成 `true`，前端就會打本機 emulator
+而不是雲端（改完要重啟 dev server）。
+
 預設是 **mock 模式**（假資料），不需要後端就能跑起整個前端流程。
 接好後端後到「設定」頁把 Mock 模式關掉。Mock 模式只影響影片摘要，
 大盤資料的來源另外看下面的 Alpaca 說明。
+
+## 登入（Firebase Authentication）
+
+兩種登入方式：**Google 帳號**與 **Email/密碼**。
+
+**登入不是進站的門檻。** 每一頁不登入都進得去（路由表上沒有 `requiresAuth`，
+也沒有 router 守衛），要登入是按 header 右上角那顆按鈕，跳出
+`components/AuthDialog.vue` 這個彈窗 —— 登入完就關窗留在原地，不換頁。
+已登入時同一個位置變成頭像與帳號選單（設定 / 登出）。
+
+```bash
+cp .env.example .env.local   # 填入 Firebase 專案設定後重啟 dev server
+```
+
+Firebase Console 那邊要做三件事：
+
+1. **Authentication → Sign-in method**：把 **Google** 與 **Email/Password** 兩個 provider 啟用。
+   只啟用一邊的話另一邊會收到 `auth/operation-not-allowed`。
+2. **Authentication → Settings → Authorized domains**：加上要跑的網域。
+   `localhost` 預設就在裡面，正式站的網域要自己加，不然 Google 登入會噴
+   `auth/unauthorized-domain`。
+3. **專案設定 → 你的應用程式 → SDK 設定與配置**：把那四個值抄進 `.env.local`。
+
+`VITE_FIREBASE_*` **不是密鑰**。Firebase 的 web config 本來就會出現在前端 bundle 裡，
+官方文件也明說可以公開；真正的門檻是上面第 2 點的授權網域與各服務的 security rules。
+放進 `.env` 只是為了讓 dev / prod 指到不同專案。
+
+**沒設定的話登入功能不啟用**，其他頁照跑（跟 Alpaca 沒填金鑰就顯示示範資料同一個做法）。
+登入按鈕還是在，按了彈窗會列出缺哪幾個環境變數。
+
+### 幾個容易踩到的點
+
+- **`ready` 這個 flag**：重整之後 Firebase 要先去 IndexedDB 撈 refresh token 才知道
+  有沒有登入，這段時間 `user` 是 `null` 但**不代表未登入**。所以 header 右上角在
+  `ready` 之前**兩顆都不畫**（留一個等寬佔位），不然已登入的人每次重整都會看到
+  「登入按鈕 → 頭像」閃一下。`init()` 在 `main.js` 就先踢出去跑，但**不 await**
+  —— 登入狀態拿不到不該擋住整個 app 的首次繪製。
+- **`q-page` 只能用在 `MainLayout` 底下**。QPage 找不到 QLayout 祖先會直接丟
+  `QPage needs to be a deep child of QLayout` 然後**整頁空白**（不是降級渲染）。
+  `NotFoundPage.vue` 的路由在 layout 外面，所以它的根元素是 `div` 不是 `q-page`。
+- **登入狀態不自己存 localStorage**。SDK 已經把 token 放在 IndexedDB 並自己續期，
+  再存一份只會有兩份真相，過期的那份還會騙人。同一個 `onAuthStateChanged` 也順便
+  處理其他分頁登出的同步。
+- **錯誤訊息自己對一份中文**（`services/firebase.js` 的 `MESSAGES`）。
+  Firebase 的原文是開發者導向的英文，直接顯示使用者看不懂；
+  對不到的 code 會把 code 本身印出來，不然回報問題時只有「登入失敗」查不到東西。
+- **「帳號不存在」與「密碼錯」是同一個錯誤**：新版 Firebase 預設開
+  email enumeration protection，兩者都回 `auth/invalid-credential`，
+  所以訊息只能寫「Email 或密碼不正確」。同理，重設密碼信對沒註冊過的 Email
+  也會「成功」，所以 UI 的文案是「如果這個 Email 有註冊過就會收到」而不是「已寄出」。
+- **popup 被封鎖時退回整頁跳轉**（`signInWithRedirect`），那條路的錯誤要在
+  `init()` 的 `getRedirectResult` 收。使用者自己關掉視窗不算封鎖，不會退回跳轉。
+- Google 頭像要帶 `referrerpolicy="no-referrer"`，`googleusercontent` 帶 referrer 時會回 403；
+  載不出來就退回文字縮寫。
+- **關窗要把表單清空**（`AuthDialog` 的 `onHide`），密碼尤其不能留在記憶體裡等下次打開。
+  彈窗在 `auth.pending` 時是 `persistent` 的：請求已經送出去了，這時候關掉只會讓人
+  以為沒登入成功。
+- 「登入成功就關窗」是 watch `isLoggedIn` 而不是寫在 submit 之後 —— 另一個分頁登入時
+  `onAuthStateChanged` 會同步過來，那時候這邊的彈窗也該自己收掉。
 
 ## 總體概況（Alpaca）
 
@@ -189,16 +260,16 @@ GET /api/alpaca/data/v1beta1/news?symbols=SPY,QQQ&limit=50&sort=desc
 
 ```
 src/
-├── main.js                     # app 進入點，註冊 Quasar / Pinia / Router
+├── main.js                     # app 進入點，註冊 Quasar / Pinia / Router，踢 auth.init()
 ├── App.vue
 ├── css/
 │   ├── quasar.variables.sass   # Quasar 主題色
 │   └── app.sass                # 全站自訂樣式 + --chart-* 設計 token
 ├── router/
-│   ├── index.js
+│   ├── index.js                # 只有 router，沒有守衛
 │   └── routes.js               # 路由表
 ├── layouts/
-│   └── MainLayout.vue          # header + drawer + 深色模式切換
+│   └── MainLayout.vue          # header + drawer + 深色模式 + 登入按鈕／帳號選單
 ├── pages/
 │   ├── SummaryPage.vue         # 貼連結 → 產生摘要
 │   ├── MarketPage.vue          # 總體概況：報價卡 + K 線圖 + 數值表
@@ -207,22 +278,39 @@ src/
 │   ├── SettingsPage.vue        # mock 模式 / Alpaca / 語言 / 摘要風格
 │   └── NotFoundPage.vue
 ├── components/
+│   ├── AuthDialog.vue          # 登入彈窗：Google / Email 登入、註冊、重設密碼
 │   ├── SummaryCard.vue         # 摘要卡片（縮圖、重點、複製）
 │   ├── MarketCandles.vue       # K 線圖：Lightweight Charts 的包裝
 │   └── MarketChart.vue         # 舊的手寫 SVG 圖，目前沒有人 import（留作參考）
 ├── stores/                     # Pinia（setup store 寫法）
+│   ├── auth.js                 # 登入狀態、ready flag、Google／帳密登入註冊、登出
 │   ├── summary.js              # 輸入、loading、current、history
 │   ├── market.js               # 報價、K 線、週期切換、輪詢
 │   ├── news.js                 # 新聞列表、主題／代號條件、翻頁、快取
 │   └── settings.js             # 偏好設定，持久化到 localStorage
 ├── services/
-│   ├── http.js                 # axios instance，baseURL = /api
-│   ├── youtube.js              # videoId 解析、摘要 API、mock 實作
+│   ├── firebase.js             # Firebase 初始化、Google provider、Functions instance、錯誤訊息中文化
+│   ├── http.js                 # axios instance，baseURL = /api（給之後的 Alpaca 代理用）
+│   ├── youtube.js              # videoId 解析、呼叫 callable summarize、mock 實作
 │   ├── alpaca.js               # 代號/週期設定、feed 降級階梯、bars 與 snapshots、mock 產生器
 │   └── news.js                 # /v1beta1/news：主題定義、欄位整理、mock 產生器（共用 alpaca.js 的 request）
 └── utils/
     ├── format.js               # 價格、漲跌、時間軸的顯示格式
     └── marketSession.js        # 美東交易時段（Intl 取牆上時間，含日光節約）
+```
+
+摘要後端（獨立的 npm 專案，自己的 `package.json`）：
+
+```
+functions/
+├── index.js                    # callable summarize：驗身分 → 影片 → 字幕 → OpenAI → 回傳
+├── .env                        # 非密鑰參數（模型、是否要登入、字幕模式），要進版控
+├── .secret.local               # 本機 emulator 用的金鑰，不進版控
+└── lib/
+    ├── youtube.js              # 影片資訊（watch 頁面解 ytInitialPlayerResponse）
+    ├── transcript.js           # 字幕（Supadata，含非同步 job 輪詢）
+    ├── summarize.js            # OpenAI：prompt、json_schema、長影片 map-reduce
+    └── cache.js                # 記憶體快取（videoId + 語言 + 風格 + 模型）
 ```
 
 ## 圖表 `MarketCandles.vue`
@@ -274,31 +362,104 @@ canvas 圖不像 SVG 能逐點聚焦，所以：
 > Lightweight Charts 是 Apache-2.0，圖右下角的 TradingView logo 是它要求的標示，
 > 目前保留（`layout.attributionLogo` 預設 `true`）。要關掉的話請在別處補上標示。
 
-## 後端需要提供的 API
+## 影片摘要後端（Firebase Functions + OpenAI）
 
-前端只呼叫自家後端，YouTube Data API 與 LLM 的金鑰都留在後端
-（`vite.config.js` 已把 `/api` proxy 到 `http://localhost:3000`）。
+程式碼在 `functions/`，一個 callable function：
 
 ```
-POST /api/summarize
+summarize (asia-east1, Node 22)
   request  { videoId, language, style }
   response {
     videoId, title, channel, publishedAt, duration,
-    summary: string,
-    bullets: string[],
-    tickers: string[]
+    summary: string, bullets: string[], tickers: string[],
+    source: 'transcript' | 'metadata',   // 沒字幕時是 metadata，卡片上會標出來
+    transcriptSource, transcriptLang, isAutoCaption, model, usage, cached?
   }
 ```
 
-後端大致流程：取字幕（youtube transcript / caption API，沒字幕就走 ASR）
-→ 丟給 LLM 產生摘要 → 依 videoId + language + style 做快取。
+流程：**影片資訊（YouTube）→ 字幕（Supadata）→ OpenAI → 前端 `SummaryCard` 的形狀**。
+
+### 為什麼是 callable 不是 `POST /api/summarize`
+
+Firebase SDK 會自動帶 ID token，後端 `request.auth` 直接拿得到已驗證的使用者
+（不用自己接 Admin SDK 驗 token），CORS 也由 callable 協定自己處理。
+代價是**這條路不經過 `vite.config.js` 的 `/api` proxy**，本機要嘛連 emulator，
+要嘛直接打雲端的 function；也不能用 curl 隨手打（要照 callable 的 `{ "data": {…} }` 格式）。
+
+前端 region 寫在 `src/services/firebase.js` 的 `FUNCTIONS_REGION`，
+必須跟 `functions/index.js` 的 `setGlobalOptions({ region })` 一致，
+不然 SDK 會去打 `us-central1` 然後回一個很難懂的 404。
+
+### 字幕為什麼要靠第三方 API
+
+YouTube 從 2025 起在字幕上加了 **PO token**（proof-of-origin，播放器 JS 即時算出來的）：
+
+| 路徑 | 結果 |
+| --- | --- |
+| caption track 的 `timedtext` baseUrl | HTTP **200 但 body 是空的** |
+| `youtubei/v1/get_transcript` | `400 FAILED_PRECONDITION` |
+| InnerTube 的 IOS / ANDROID client | `400 FAILED_PRECONDITION`（要 app attestation） |
+| 官方 YouTube Data API `captions.download` | 403，只有影片擁有者的 OAuth token 能下載 |
+
+帶 cookie、帶 `visitorData`、換 IP 都試過，沒有用。所以字幕外包給
+[Supadata](https://docs.supadata.ai/get-transcript)（`functions/lib/transcript.js`）：
+免費 100 支/月，之後 $17 / 3000 支。**沒設這把金鑰功能也不會掛**，
+只是會退回「只根據標題與影片說明」的降級模式，並且在摘要卡片上明講。
+
+影片的標題／頻道／長度／說明還是自己抓（`functions/lib/youtube.js`，
+解 watch 頁面裡的 `ytInitialPlayerResponse`），這部分不需要金鑰。
+
+### 部署
+
+```bash
+# 1. 兩把金鑰進 Secret Manager（不是 .env）
+firebase functions:secrets:set OPENAI_API_KEY
+firebase functions:secrets:set SUPADATA_API_KEY
+
+# 2. 部署
+firebase deploy --only functions
+```
+
+非密鑰的設定在 `functions/.env`（**這個檔要進版控**，不然每次 deploy 都會停下來問）：
+
+| 參數 | 預設 | 說明 |
+| --- | --- | --- |
+| `OPENAI_MODEL` | `gpt-5.4-mini` | 要更好的中文語感可換 `gpt-5.5` |
+| `SUMMARY_REQUIRE_AUTH` | `true` | 只有登入者能呼叫。改 `false` 等於誰都能花你的 OpenAI 額度 |
+| `SUPADATA_MODE` | `native` | `auto` 會在沒字幕時叫 Whisper 轉寫，**每分鐘 2 credits** |
+
+本機 emulator 讀 `functions/.secret.local`（已 gitignore）：
+
+```
+OPENAI_API_KEY=sk-...
+SUPADATA_API_KEY=...
+```
+
+### 實作上的幾個決定
+
+- **Structured Outputs**（`json_schema` + `strict`）而不是「請你回 JSON」再自己 parse
+  —— 格式由 API 端保證，省掉解析失敗的重試。
+- **長影片走 map-reduce**（`functions/lib/summarize.js`）：字幕超過 3 萬字就切段各自摘要
+  再合併。一次全塞進去雖然放得下，但模型只會記得頭尾，重跑一次還很貴。
+- **快取是記憶體的**（`functions/lib/cache.js`），一個 instance 一份、6 小時。
+  擋得住「按錯又按一次」，擋不了跨 instance；要真的共用得換 Firestore。
+- **速率限制也是記憶體的**：每人每小時 20 次，同樣只在單一 instance 內有效。
+  認真控成本請去 OpenAI 後台設 usage limit。
+- 摘要的 prompt 要求「講者的看法要標成看法」「不要給投資建議」，
+  自動字幕還會額外提醒模型專有名詞可能有錯字。
 
 ## 待辦
 
-- [ ] 後端 `/api/summarize`
-- [ ] 影片沒有字幕時的處理（ASR fallback 或明確錯誤訊息）
-- [ ] 長影片分段摘要 + 時間戳連結
+- [x] 摘要後端（`functions/` 的 callable `summarize`：YouTube → Supadata → OpenAI）
+- [x] 影片沒有字幕時的處理（退回標題＋說明，卡片上標明來源）
+- [x] 長影片分段摘要（map-reduce）
+- [x] 後端驗 Firebase ID token（改用 callable，`request.auth` 就是驗過的身分）
+- [ ] 摘要裡的時間戳做成可點的 `?t=` 連結（字幕已經帶時間戳進 prompt 了）
+- [ ] 快取搬到 Firestore（現在是單一 instance 的記憶體，冷啟動就沒了）
 - [ ] 摘要紀錄改存後端（目前只在瀏覽器 localStorage）
+- [ ] **摘要紀錄與設定還沒綁帳號**：現在存的是「這台瀏覽器」的資料，
+      同一台機器換人登入會看到上一個人的紀錄。要嘛 localStorage 的 key 加上 uid，
+      要嘛跟著上面那條一起搬到後端（後者才管得住多裝置）
 - [ ] 後端 `/api/alpaca/*` 代理（把 Alpaca 金鑰從前端移走，data / trading 兩個前綴）
 - [ ] 盤中狀態改用 `/v2/calendar` 認假日（現在的後備推算不認假日）
 - [ ] 評估 `adjustment=all`：現在是 `split`（只調整分割），月 K 拉十年的話

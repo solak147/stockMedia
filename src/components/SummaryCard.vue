@@ -22,6 +22,12 @@
           <span v-if="data.duration" class="tnum">{{ data.duration }}</span>
         </div>
 
+        <!-- 摘要品質的來源說明：沒字幕時內容只來自標題與說明，這件事一定要講 -->
+        <div v-if="sourceNote" class="meta__note">
+          <q-icon name="info" size="14px" />
+          <span>{{ sourceNote }}</span>
+        </div>
+
         <div v-if="data.tickers?.length" class="meta__tickers">
           <span class="section-label">提及個股</span>
           <span v-for="t in data.tickers" :key="t" class="ticker">{{ t }}</span>
@@ -76,6 +82,7 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { useQuasar } from 'quasar'
 import { thumbnailUrl, watchUrl } from '@/services/youtube'
 
@@ -84,6 +91,21 @@ const props = defineProps({
 })
 
 const $q = useQuasar()
+
+/**
+ * 摘要是從哪來的。舊的紀錄（localStorage）沒有 source 欄位，
+ * 那就什麼都不顯示 —— 不要對舊資料亂猜。
+ */
+const sourceNote = computed(() => {
+  const { source, isAutoCaption, transcriptLang } = props.data
+  if (source === 'metadata') {
+    return '這支影片沒有可用的字幕，摘要僅根據標題與影片說明整理。'
+  }
+  if (source === 'transcript' && isAutoCaption) {
+    return `字幕來源為 YouTube 自動辨識（${transcriptLang}），專有名詞可能有誤。`
+  }
+  return ''
+})
 
 function formatDate (iso) {
   const d = new Date(iso)
@@ -192,6 +214,15 @@ async function copy () {
   gap: 5px
   font-weight: 600
   color: var(--text-1)
+
+.meta__note
+  display: flex
+  align-items: flex-start
+  gap: 6px
+  margin-top: 10px
+  font-size: 12px
+  line-height: 1.5
+  color: var(--text-3)
 
 .meta__tickers
   display: flex

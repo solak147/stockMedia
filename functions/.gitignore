@@ -1,0 +1,10 @@
+node_modules
+*.log
+
+# 根目錄的 .gitignore 擋掉所有 .env，但 functions/.env 是「部署參數」不是密鑰，
+# 要跟程式碼一起進版控（不然 deploy 每次都會停下來問你），所以這裡放行。
+!.env
+
+# 真正的密鑰只在這兩個檔案裡，絕對不進版控
+.env.local
+.secret.local

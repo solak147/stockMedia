@@ -28,8 +28,12 @@
           <div class="setting-row__text">
             <div class="setting-row__label">Mock 模式</div>
             <div class="setting-row__desc">
-              開啟時回傳示範資料，不呼叫 <code>POST /api/summarize</code>。
+              開啟時回傳示範資料，不呼叫 Cloud Functions 的 <code>summarize</code>。
               只影響影片摘要；大盤資料看下面的 Alpaca 設定。
+            </div>
+            <div v-if="!settings.useMock && !auth.isLoggedIn" class="setting-row__warn">
+              <q-icon name="warning" size="14px" />
+              後端預設只接受已登入的請求，請先從右上角登入，否則會一直看到「請先登入再產生摘要」。
             </div>
           </div>
           <q-toggle v-model="settings.useMock" color="primary" />
@@ -221,8 +225,11 @@
 <script setup>
 import { ref } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
+import { useAuthStore } from '@/stores/auth'
 
 const settings = useSettingsStore()
+// 關掉 Mock 之後要打 Cloud Functions，而後端預設只收登入的請求
+const auth = useAuthStore()
 
 const showSecret = ref(false)
 
@@ -282,6 +289,16 @@ const styleOptions = [
     border-radius: 5px
     padding: 1px 5px
     font-size: 11.5px
+
+.setting-row__warn
+  display: flex
+  align-items: flex-start
+  gap: 6px
+  margin-top: 6px
+  font-size: 12px
+  line-height: 1.5
+  // 沒有專門的 warn 色；--chart-down 是唯一在明暗兩個主題都調過的警示紅
+  color: var(--chart-down)
 
 .setting-row__control
   width: 180px

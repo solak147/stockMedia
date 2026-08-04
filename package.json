@@ -12,6 +12,7 @@
   "dependencies": {
     "@quasar/extras": "^1.17.0",
     "axios": "^1.7.9",
+    "firebase": "^12.17.0",
     "lightweight-charts": "^5.2.0",
     "pinia": "^2.3.0",
     "quasar": "^2.17.7",
